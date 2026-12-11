@@ -60,6 +60,15 @@ export interface McpOptions {
   execution?: Omit<ExecutionOptions, 'channel'>;
 }
 
+/**
+ * zod 4 leaves additionalProperties out of input JSON Schemas, while zod 3 advertised `false` for every tool
+ * with parameters (and nothing for parameterless ones). Keep advertising the same contract to MCP clients;
+ * unknown keys are still stripped at runtime, exactly as before.
+ */
+function toolInputSchema(shape: z.ZodRawShape): z.ZodRawShape | z.ZodObject {
+  return Object.keys(shape).length === 0 ? shape : z.object(shape).meta({ additionalProperties: false });
+}
+
 /** Every catalog entry becomes a tool, so MCP and CLI always expose the same capabilities. */
 export function createMcpServer(useCases: UseCases, version: string, options: McpOptions = {}): McpServer {
   const execution: ExecutionOptions = { policy: 'standard', ...options.execution, channel: 'mcp' };
@@ -74,7 +83,7 @@ export function createMcpServer(useCases: UseCases, version: string, options: Mc
     server.registerTool(command.id, {
       title: command.summary,
       description: command.description ?? command.summary,
-      inputSchema: command.input,
+      inputSchema: toolInputSchema(command.input),
       annotations: ANNOTATIONS[command.safety]
     }, (args: Record<string, unknown>) => respond(() => executeCommand(command, { useCases }, args, execution)));
   }

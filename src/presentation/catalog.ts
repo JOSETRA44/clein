@@ -192,7 +192,7 @@ export const CATALOG: CommandDefinition[] = [
   define({
     id: 'backup_status', path: ['backup', 'status'], group: 'Backups', safety: 'read',
     summary: 'Status of a backup job',
-    input: { job: z.string().uuid().describe('Job id') },
+    input: { job: z.guid().describe('Job id') },
     positional: ['job'],
     run: (ctx, i) => ctx.useCases.getBackupStatus.execute(i.job)
   }),
