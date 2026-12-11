@@ -1,0 +1,64 @@
+# Runs the full project check on every push and pull request.
+# Nothing here talks to an Android device: the tests use fakes, and the smoke
+# test points adb at a path that does not exist.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+# Read-only token: the workflow only needs to clone the repository.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: check (${{ matrix.os }}, Node ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # Windows is the platform the tool is written for; Linux keeps it honest elsewhere.
+        os: [windows-latest, ubuntu-latest]
+        # 22 is the minimum in package.json "engines"; 24 is the current LTS.
+        node: [22, 24]
+    steps:
+      # Actions are pinned to full commit SHAs (tag in the comment) so a moved tag cannot change what runs.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - name: Install dependencies (exactly as locked)
+        run: npm ci
+      - name: Typecheck and tests
+        run: npm run check
+      - name: Build
+        run: npm run build
+      - name: Smoke test of the built CLI and MCP server
+        run: npm run smoke
+
+  audit:
+    name: dependency audit (runtime dependencies)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Fail on high or critical advisories in what users install
+        run: npm audit --omit=dev --audit-level=high
+      - name: Verify registry signatures of installed packages
+        run: npm audit signatures

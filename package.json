@@ -4,6 +4,27 @@
   "private": true,
   "type": "module",
   "description": "Android developer toolkit: colourful CLI and MCP server for device monitoring, storage analysis, apps, files, logs and encrypted backups",
+  "keywords": [
+    "android",
+    "adb",
+    "android-debugging",
+    "logcat",
+    "scrcpy",
+    "broken-screen",
+    "mcp",
+    "mcp-server",
+    "cli",
+    "windows"
+  ],
+  "author": "José Gabriel Huanaco Muñoz (https://github.com/JOSETRA44)",
+  "homepage": "https://github.com/JOSETRA44/clein#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/JOSETRA44/clein.git"
+  },
+  "bugs": {
+    "url": "https://github.com/JOSETRA44/clein/issues"
+  },
   "bin": {
     "androidctl": "dist/main/cli.js",
     "androidctl-mcp": "dist/main/mcp.js"
@@ -17,11 +38,12 @@
     "start": "node dist/main/cli.js",
     "mcp": "node dist/main/mcp.js",
     "test": "node --test --import tsx \"test/**/*.test.ts\"",
-    "check": "npm run typecheck && npm test"
+    "check": "npm run typecheck && npm test",
+    "smoke": "node scripts/smoke-dist.mjs"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.12.1",
-    "zod": "^3.25.76"
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.15.21",

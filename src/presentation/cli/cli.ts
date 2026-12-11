@@ -34,12 +34,14 @@ const COMMAND_ALIASES: Record<string, string[]> = { capabilities: ['info'], ls: 
 const kebab = (key: string) => key.replace(/[A-Z]/g, c => `-${c.toLowerCase()}`);
 const flagFor = (key: string) => FLAG_ALIASES[key] ?? kebab(key);
 
-function baseType(schema: z.ZodTypeAny): z.ZodTypeAny {
+/** Strips optional/default/nullable wrappers and pipes (transform, preprocess) to reach the schema that reads the raw flag. */
+function baseType(schema: z.ZodType): z.ZodType {
   let current = schema;
-  while (current instanceof z.ZodOptional || current instanceof z.ZodDefault || current instanceof z.ZodNullable || current instanceof z.ZodEffects) {
-    current = current instanceof z.ZodEffects ? current.innerType() : current._def.innerType;
+  for (;;) {
+    if (current instanceof z.ZodOptional || current instanceof z.ZodDefault || current instanceof z.ZodNullable) current = current.unwrap() as z.ZodType;
+    else if (current instanceof z.ZodPipe) current = (current.in instanceof z.ZodTransform ? current.out : current.in) as z.ZodType;
+    else return current;
   }
-  return current;
 }
 
 const GLOBAL_OPTIONS = {
@@ -58,7 +60,7 @@ function buildOptions(): Record<string, OptionSpec> {
   const options: Record<string, OptionSpec> = { ...GLOBAL_OPTIONS };
   for (const command of CATALOG) {
     for (const [key, schema] of Object.entries(command.input)) {
-      options[flagFor(key)] = { type: baseType(schema as z.ZodTypeAny) instanceof z.ZodBoolean ? 'boolean' : 'string' };
+      options[flagFor(key)] = { type: baseType(schema as z.ZodType) instanceof z.ZodBoolean ? 'boolean' : 'string' };
     }
   }
   options.device.short = 'd';
@@ -74,7 +76,7 @@ function usage(command: CommandDefinition): string {
   const positional = new Set(command.positional ?? []);
   const parts = Object.entries(command.input).map(([key, schema]) => {
     const flag = flagFor(key);
-    const optional = (schema as z.ZodTypeAny).isOptional();
+    const optional = (schema as z.ZodType).isOptional();
     const boolean = OPTIONS[flag]?.type === 'boolean';
     const text = positional.has(key) ? `<${flag}>` : boolean ? `--${flag}` : `--${flag} <${flag === 'device' ? 'id' : 'value'}>`;
     return optional ? `[${text}]` : text;
@@ -156,7 +158,7 @@ function buildInput(command: CommandDefinition, flags: Flags, rest: string[], io
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
     const key = String(issue.path[0] ?? '');
-    const missing = issue.code === 'invalid_type' && issue.received === 'undefined';
+    const missing = issue.code === 'invalid_type' && issue.path.length === 1 && raw[key] === undefined;
     const label = key === 'secret' ? `--secret (or ${SECRET_ENV_VAR})` : `--${flagFor(key)}`;
     throw new ValidationError(missing ? `${label} is required` : `${label}: ${issue.message}`);
   }
