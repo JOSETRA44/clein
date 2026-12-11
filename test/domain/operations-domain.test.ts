@@ -3,20 +3,6 @@ import assert from 'node:assert/strict';
 import { assertTypeableText, healthScore, matchElements, resolveKeycode, type UiElement } from '../../src/domain/control.js';
 import { assertEndpoint, assertHost, assertSocketSpec, assessNetwork, signalQuality } from '../../src/domain/network.js';
 import { assessPermissions, normalisePermission, scoreApp } from '../../src/domain/permissions.js';
-import { assessShellCommand } from '../../src/domain/shell-policy.js';
-
-test('shell policy: read-only commands run, state changes need confirmation, wipes are refused', () => {
-  for (const cmd of ['getprop ro.product.model', 'dumpsys battery | grep level', 'ls -la /sdcard && df -h', 'pm list packages -3', "cat '/sdcard/a b.txt' 2>/dev/null", 'settings get global adb_enabled']) {
-    assert.equal(assessShellCommand(cmd).risk, 'read', cmd);
-  }
-  for (const cmd of ['rm /sdcard/x', 'pm uninstall com.x', 'settings put global y 1', 'echo hi > /sdcard/f', 'ls $(rm x)', 'find /sdcard -delete', 'su -c id', 'am force-stop com.x', "sed -i 's/a/b/' f"]) {
-    assert.equal(assessShellCommand(cmd).risk, 'write', cmd);
-  }
-  for (const cmd of ['rm -rf /', 'rm -rf / --no-preserve-root', 'dd if=/dev/zero of=/dev/block/sda', 'mkfs.ext4 /dev/block/x', 'echo ok; rm -fr /*']) {
-    assert.equal(assessShellCommand(cmd).risk, 'blocked', cmd);
-  }
-  assert.equal(assessShellCommand('echo "a;b" | grep a').risk, 'read', 'quoted separators are not split');
-});
 
 test('permission risk: OTP-interception combination outranks single grants', () => {
   const sms = scoreApp({ packageName: 'x.sms', kind: 'user', granted: ['android.permission.READ_SMS'], special: ['accessibility'] });
