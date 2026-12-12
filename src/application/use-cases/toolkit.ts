@@ -200,7 +200,7 @@ export class RunDoctor {
     const adb = tools.find(t => t.name === 'adb');
     let deviceCount = 0;
     if (!adb?.available) {
-      findings.push({ severity: 'critical', code: 'ADB_MISSING', message: 'adb was not found', recommendation: 'Install Android SDK platform-tools or set ANDROIDCTL_ADB_PATH' });
+      findings.push({ severity: 'critical', code: 'ADB_MISSING', message: 'adb was not found', recommendation: 'Install Android SDK platform-tools (or your system package of adb) so adb is on PATH, or set ANDROIDCTL_ADB_PATH' });
     } else {
       const devices = await this.devices.listDevices();
       deviceCount = devices.length;

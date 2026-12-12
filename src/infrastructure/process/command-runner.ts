@@ -31,7 +31,7 @@ function spawnTool(command: string, args: readonly string[]): ChildProcessWithou
 }
 
 function launchError(command: string, error: NodeJS.ErrnoException): ExternalToolError {
-  const hint = error.code === 'ENOENT' ? ' (not found; check the ANDROIDCTL_*_PATH variables or the Android SDK location)' : '';
+  const hint = error.code === 'ENOENT' ? ' (not found: install it, put it on PATH or set the ANDROIDCTL_*_PATH variables)' : '';
   return new ExternalToolError(`Cannot run ${command}${hint}: ${error.message}`, { cause: error });
 }
 

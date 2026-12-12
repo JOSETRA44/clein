@@ -25,7 +25,7 @@ export async function executeCommand(command: CommandDefinition, ctx: CommandCon
       operation: command.id,
       safety: command.safety,
       ...(typeof input.deviceId === 'string' ? { deviceId: input.deviceId } : {}),
-      input,
+      input: withoutSensitive(input, command.sensitive),
       outcome,
       ...(error ? { error: error instanceof Error ? error.message : String(error) } : {}),
       channel: options.channel
@@ -49,4 +49,9 @@ export async function executeCommand(command: CommandDefinition, ctx: CommandCon
 
 function isConfirmationRequest(error: unknown): boolean {
   return (error as { code?: unknown })?.code === 'CONFIRMATION_REQUIRED';
+}
+
+/** The audit log keeps the shape of the call (which fields were given) but not private values. */
+function withoutSensitive(input: Record<string, unknown>, keys: string[] = []): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(input).map(([k, v]) => [k, keys.includes(k) && v !== undefined ? '[redacted]' : v]));
 }
