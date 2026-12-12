@@ -17,6 +17,7 @@ const { values } = parseArgs({
 });
 
 const config = loadConfig();
+for (const warning of config.warnings) console.error(`warning: ${warning}`);
 const useCases = buildUseCases(config);
 const execution = { policy: values['read-only'] ? 'read-only' as const : config.policy, audit: buildAuditLog(config) };
 const create = () => createMcpServer(useCases, appVersion, { execution });

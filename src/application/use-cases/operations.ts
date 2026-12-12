@@ -457,26 +457,30 @@ export class BuildHealthReport {
   async execute(input: { deviceId?: string }): Promise<HealthReport> {
     const device = await shellDevice(this.parts.devices, input.deviceId);
     const id = { deviceId: device.id };
-    const tasks = {
-      device: this.parts.diagnose.execute(device.id),
-      vitals: this.parts.vitals.execute(id),
-      storage: this.parts.storage.execute({ ...id, top: 10 }),
-      network: this.parts.network.execute(id),
-      permissions: this.parts.permissions.execute({ ...id, top: 10 })
-    };
+    const tasks: [string, () => Promise<unknown>][] = [
+      ['device', () => this.parts.diagnose.execute(device.id)],
+      ['vitals', () => this.parts.vitals.execute(id)],
+      ['storage', () => this.parts.storage.execute({ ...id, top: 10 })],
+      ['network', () => this.parts.network.execute(id)],
+      ['permissions', () => this.parts.permissions.execute({ ...id, top: 10 })]
+    ];
+    // Probes run in parallel and are settled together: awaiting them one by one left a probe that failed
+    // early without a handler, and Node ends the process on an unhandled rejection.
+    const settled = await Promise.allSettled(tasks.map(([, run]) => Promise.resolve().then(run)));
     const sections: Record<string, unknown> = {};
     const errors: Record<string, string> = {};
     const groups: { section: string; findings: Finding[] }[] = [];
     // Sections are independent: one failing probe must not hide the others.
-    for (const [name, task] of Object.entries(tasks)) {
-      try {
-        const result = await task as { findings?: Finding[] };
-        sections[name] = result;
-        if (result.findings) groups.push({ section: name, findings: result.findings });
-      } catch (error) {
-        errors[name] = error instanceof Error ? error.message : String(error);
+    settled.forEach((outcome, i) => {
+      const name = tasks[i][0];
+      if (outcome.status === 'rejected') {
+        errors[name] = outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason);
+        return;
       }
-    }
+      const result = outcome.value as { findings?: Finding[] };
+      sections[name] = result;
+      if (result.findings) groups.push({ section: name, findings: result.findings });
+    });
     const findings = mergeFindings(...groups);
     return { generatedAt: this.clock().toISOString(), deviceId: device.id, ...healthScore(findings), sections, errors, findings };
   }

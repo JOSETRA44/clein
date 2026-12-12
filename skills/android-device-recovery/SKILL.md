@@ -34,7 +34,7 @@ Start with `device_list` (CLI `androidctl devices`) or `health_report` and choos
 
 ## Backup rules
 
-Backups are encrypted, block-based tar archives of a device path. Always run `backup_verify` before reporting success, and report `complete: false` and any `warnings` as partial recovery. Restore locally with `backup_export`, which refuses to overwrite files. Pass the secret through `ANDROIDCTL_BACKUP_SECRET` rather than `--secret`.
+Backups are encrypted, block-based tar archives of a device path. A symlinked source is followed to the real folder: `/sdcard` is archived as `0/…` (from `/storage/emulated/0`), so tell the user to look there in the exported tar. Always run `backup_verify` before reporting success, and report `complete: false` and any `warnings` as partial recovery. Restore locally with `backup_export`, which refuses to overwrite files. Pass the secret through `ANDROIDCTL_BACKUP_SECRET` rather than `--secret`.
 
 Never place Telegram tokens, MTProto API hashes, session files, backup passwords, pairing codes or private keys in prompts, logs, source code or MCP output.
 

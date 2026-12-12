@@ -114,3 +114,20 @@ test('health report survives a failing section and scores the rest', async () =>
   assert.deepEqual(report.findings.map(f => [f.section, f.code]), [['storage', 'C'], ['vitals', 'W']]);
   assert.deepEqual(report.errors, { network: 'wifi probe failed' });
 });
+
+// Regression: sections were awaited one after another, so a probe that failed while an earlier one was still
+// running had no rejection handler yet and Node killed the process instead of reporting the other sections.
+test('health report survives a probe that fails before the slower ones finish', async () => {
+  const later = <T>(value: T, ms: number) => new Promise<T>(resolve => setTimeout(() => resolve(value), ms));
+  const report = await new BuildHealthReport({
+    devices: new FakeDeviceGateway(),
+    diagnose: { execute: () => later({ device: {} as never, properties: {}, readOnly: true }, 60) },
+    vitals: { execute: async () => { throw new Error('dumpsys battery failed'); } },
+    storage: { execute: () => later({ findings: [{ severity: 'warning', code: 'LOW', message: 'low' }] } as never, 20) },
+    network: { execute: () => Promise.reject(new Error('no ip command')) },
+    permissions: { execute: () => later({ deviceId: 'SERIAL1', apps: [], scanned: 3, findings: [] }, 40) }
+  }, () => new Date('2026-12-12T00:00:00Z')).execute({});
+  assert.deepEqual(report.errors, { vitals: 'dumpsys battery failed', network: 'no ip command' });
+  assert.deepEqual(Object.keys(report.sections), ['device', 'storage', 'permissions']);
+  assert.equal(report.score, 92);
+});

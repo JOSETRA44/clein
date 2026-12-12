@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { ExternalToolError } from '../../domain/errors.js';
 import type { ArchiveOutcome, ArchiveStream, DeviceArchiveSource } from '../../application/ports.js';
 import { runCommand, streamCommand } from '../process/command-runner.js';
-import { shellQuote, splitDevicePath } from './shell-quote.js';
+import { shellQuote } from './shell-quote.js';
 
 const DEVICE_TMP = '/data/local/tmp';
 
@@ -17,12 +17,10 @@ export class AdbArchiveSource implements DeviceArchiveSource {
   constructor(private readonly adbPath: string) {}
 
   async open(deviceId: string, devicePath: string): Promise<ArchiveStream> {
-    const { parent, name } = splitDevicePath(devicePath);
     const scratch = `${DEVICE_TMP}/androidctl-${crypto.randomUUID()}`;
     const status = shellQuote(`${scratch}.status`);
     const errors = shellQuote(`${scratch}.err`);
-    const script = `tar -cf - -C ${shellQuote(parent)} ${shellQuote(name)} 2>${errors}; echo $? >${status}`;
-    const command = streamCommand(this.adbPath, ['-s', deviceId, 'exec-out', script]);
+    const command = streamCommand(this.adbPath, ['-s', deviceId, 'exec-out', archiveScript(devicePath, errors, status)]);
 
     let outcome: Promise<ArchiveOutcome> | undefined;
     return {
@@ -52,6 +50,25 @@ export class AdbArchiveSource implements DeviceArchiveSource {
     );
     return parseArchiverReport(report.stdout);
   }
+}
+
+/**
+ * Device-side script that writes a tar of `devicePath` to stdout, its stderr to
+ * `errors` and its exit status to `status` (both already shell-quoted).
+ *
+ * The path is resolved first: `/sdcard` is a symbolic link to
+ * `/storage/emulated/0`, and tar stores a link as a link, so archiving it
+ * as given produced a "valid" backup holding a single symlink and no files.
+ * The archive entry takes the name of the real target (e.g. `0/DCIM/...`).
+ */
+export function archiveScript(devicePath: string, errors: string, status: string): string {
+  const requested = shellQuote(devicePath);
+  return [
+    // Very old devices lack `readlink -f`; they keep the path as given.
+    `src=$(readlink -f ${requested} 2>/dev/null); [ -n "$src" ] || src=${requested}`,
+    'dir=$(dirname "$src"); name=$(basename "$src"); [ "$name" = / ] && name=.',
+    `tar -cf - -C "$dir" "$name" 2>${errors}; echo $? >${status}`
+  ].join('; ');
 }
 
 /** Parses `<exit status>\n---\n<stderr lines>` as produced by the report command. */

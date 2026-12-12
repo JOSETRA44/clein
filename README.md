@@ -6,16 +6,16 @@
 
 Está pensada para desarrolladores Android, técnicos de reparación y cualquier persona que ya use `adb` y quiera respuestas legibles en lugar de salidas en bruto. Incluye además un **servidor MCP** (Model Context Protocol) para que un asistente de IA pueda usar las mismas operaciones con confirmación explícita y registro de auditoría.
 
-Trabaja con: Android SDK platform-tools (`adb`, `fastboot`), [scrcpy](https://github.com/Genymobile/scrcpy) para la réplica de pantalla y Node.js 22 o superior. Está escrita para **Windows** (rutas por defecto, PowerShell, `winget`).
+Trabaja con: Android SDK platform-tools (`adb`, `fastboot`), [scrcpy](https://github.com/Genymobile/scrcpy) para la réplica de pantalla y Node.js 22 o superior. Está escrita pensando en **Windows** (PowerShell, `winget`); en Linux y macOS encuentra `adb` y guarda sus datos en las carpetas habituales de cada sistema, sin configuración extra.
 
-*In English:* androidctl is a TypeScript CLI and MCP server to debug, diagnose and manage Android phones over ADB from a Windows PC: storage, network, app permissions, logcat, files, encrypted backups and control of devices with a broken screen.
+*In English:* androidctl is a TypeScript CLI and MCP server to debug, diagnose and manage Android phones over ADB from a PC (Windows first; Linux and macOS find adb on their own): storage, network, app permissions, logcat, files, encrypted backups and control of devices with a broken screen.
 
 **Autor:** José Gabriel Huanaco Muñoz ([@JOSETRA44](https://github.com/JOSETRA44)), estudiante de Economía en la Universidad Nacional de San Agustín de Arequipa (UNSA).
 
 ## Requisitos
 
 - Node.js 22 o superior.
-- Android SDK platform-tools (`adb`). Se busca en `%LOCALAPPDATA%\Android\Sdk\platform-tools`, o en `ANDROID_SDK_ROOT` / `ANDROID_HOME`.
+- Android SDK platform-tools (`adb`). Se busca, por este orden: en `ANDROIDCTL_ADB_PATH`; en la carpeta `platform-tools` de `ANDROID_SDK_ROOT`, de `ANDROID_HOME` o del SDK por defecto de Android Studio (`%LOCALAPPDATA%\Android\Sdk` en Windows, `~/Library/Android/sdk` en macOS, `~/Android/Sdk` en Linux), la primera que lo tenga; y si no, en el `PATH` (así funciona el `adb` instalado con `apt`, Homebrew, `winget` o `scoop`). `fastboot` se busca igual.
 - Opcional: scrcpy, para `androidctl mirror` (`winget install --exact Genymobile.scrcpy`).
 - En el teléfono: depuración USB activada y autorizada para este PC.
 
@@ -41,7 +41,7 @@ androidctl report salud.html      # el mismo informe en HTML (o .md)
 androidctl storage analyze        # en qué se va el almacenamiento
 ```
 
-Con un solo dispositivo conectado no hace falta `--device`. Las rutas se pueden sobrescribir con `ANDROIDCTL_ADB_PATH`, `ANDROIDCTL_FASTBOOT_PATH`, `ANDROIDCTL_SCRCPY_PATH` y `ANDROIDCTL_DATA_DIR`. En Linux o macOS conviene definir `ANDROIDCTL_ADB_PATH` y `ANDROIDCTL_DATA_DIR`, porque los valores por defecto siguen la estructura de carpetas de Windows. Autocompletado: `androidctl completion powershell | Out-String | Invoke-Expression` (también hay `completion bash`).
+Con un solo dispositivo conectado no hace falta `--device`. Las rutas se pueden sobrescribir con `ANDROIDCTL_ADB_PATH`, `ANDROIDCTL_FASTBOOT_PATH`, `ANDROIDCTL_SCRCPY_PATH` y `ANDROIDCTL_DATA_DIR`. Los datos propios (estado de los backups y registro de auditoría) van a `%LOCALAPPDATA%\androidctl` en Windows, `~/Library/Application Support/androidctl` en macOS y `$XDG_DATA_HOME/androidctl` (normalmente `~/.local/share/androidctl`) en Linux; si una versión anterior ya creó `~/AppData/Local/androidctl` en Linux o macOS, se sigue usando esa carpeta. Autocompletado: `androidctl completion powershell | Out-String | Invoke-Expression` (también hay `completion bash`).
 
 ## Comandos
 
@@ -75,11 +75,25 @@ Requisito: la depuración USB debe haber sido autorizada antes (adb no puede aut
 4. Un bloqueo seguro (PIN, patrón, huella) lo desbloquea su propietario, por ejemplo a través de `mirror`; androidctl no introduce credenciales de desbloqueo.
 5. Después: `backup create` para rescatar los datos.
 
+## Copias de seguridad
+
+```powershell
+$env:ANDROIDCTL_BACKUP_SECRET = '<frase larga, mínimo 12 caracteres>'
+androidctl backup create                       # copia /sdcard en ./backups (cifrada, por bloques)
+androidctl backup verify backups\<id>.androidbackup.manifest.json
+androidctl backup export backups\<id>.androidbackup.manifest.json rescate.tar
+```
+
+- `backup create --source <ruta>` copia cualquier carpeta o archivo del teléfono (por defecto `/sdcard`, el almacenamiento compartido: fotos, vídeos, descargas, documentos). Los datos privados de las apps no son accesibles por ADB sin root.
+- Si la ruta es un enlace, como `/sdcard` (que apunta a `/storage/emulated/0`), se copia la carpeta real. Dentro del `.tar` exportado aparece con el nombre de esa carpeta: `0/DCIM/…`, `0/Download/…`.
+- Los archivos que el teléfono no deja leer no detienen la copia: el backup se guarda marcado como incompleto (`complete: false`) y con la lista de avisos.
+- `verify` descifra y comprueba cada bloque; hazlo antes de dar una copia por buena. `export` solo escribe el `.tar` si todo cuadra y nunca sobrescribe un archivo existente.
+
 ## Seguridad
 
 - **Confirmación**: toda operación que cambia el dispositivo exige `--yes` (CLI) o `confirm: true` (MCP); la regla vive en el dominio, no en la interfaz.
-- **Política**: `ANDROIDCTL_POLICY=read-only` (o `androidctl-mcp --read-only`) rechaza cualquier escritura; en MCP las herramientas de escritura ni siquiera se anuncian.
-- **Auditoría**: cada operación que cambia estado (también las denegadas) se añade a `%LOCALAPPDATA%\androidctl\audit.jsonl` con los secretos redactados; consúltalo con `androidctl audit`.
+- **Política**: `ANDROIDCTL_POLICY=read-only` (o `androidctl-mcp --read-only`) rechaza cualquier escritura; en MCP las herramientas de escritura ni siquiera se anuncian. Un valor que no sea `standard` ni `read-only` (por ejemplo, la errata `readonly`) se trata como `read-only` y se avisa al arrancar, para que un error al escribirlo nunca abra la puerta a escrituras.
+- **Auditoría**: cada operación que cambia estado (también las denegadas) se añade a `audit.jsonl` en la carpeta de datos (`%LOCALAPPDATA%\androidctl` en Windows) con los secretos redactados; consúltalo con `androidctl audit`. El texto que se teclea con `input text` (puede ser una contraseña) tampoco se guarda: queda como `[redacted]`.
 - **Shell**: cada línea se analiza como lo haría `sh` (comillas, escapes, `;`, `|`, `&&`, redirecciones, sustitución de comandos y variables sin comillas) y cada comando de la lista de solo lectura se revisa con sus argumentos: `logcat -c`, `find -delete`, `sed -i`, `awk 'BEGIN{system(…)}'`, `env <comando>` o `dumpsys battery set` piden confirmación. Ante la duda, pide `--yes`. `rm -r` sobre `/` se rechaza en cualquier forma, también dentro de `sh -c`. Límite de salida de 256 KB y tiempo máximo de 600 s.
 - **Secretos**: el código de emparejamiento inalámbrico se pasa por stdin (no aparece en la lista de procesos); los secretos de backup se leen de `ANDROIDCTL_BACKUP_SECRET`.
 - **MCP HTTP**: solo loopback, token Bearer obligatorio (comparación en tiempo constante), validación de `Host` y `Origin` contra DNS rebinding, cuerpo máximo de 4 MB, modo sin estado.

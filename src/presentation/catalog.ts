@@ -39,6 +39,8 @@ export interface CommandDefinition<S extends z.ZodRawShape = z.ZodRawShape> {
   watchable?: boolean;
   /** Exclude from MCP (e.g. needs an interactive terminal). */
   cliOnly?: boolean;
+  /** Input keys whose values are private (typed text may be a password) and never reach the audit log. */
+  sensitive?: (keyof S & string)[];
 }
 
 function define<S extends z.ZodRawShape>(definition: CommandDefinition<S>): CommandDefinition {
@@ -461,7 +463,7 @@ export const CATALOG: CommandDefinition[] = [
     id: 'input_text', path: ['input', 'text'], group: 'Headless', safety: 'write',
     summary: 'Type text into the focused field (printable ASCII)',
     input: { deviceId, text: z.string().min(1).max(1000).describe('Text to type') },
-    positional: ['text'],
+    positional: ['text'], sensitive: ['text'],
     run: (ctx, i) => ctx.useCases.headless.type(i)
   }),
   define({
