@@ -104,6 +104,21 @@ test('CLI: shell joins words, prints raw output and returns the remote exit code
   assert.deepEqual(out, ['ran: ls -la /sdcard']);
 });
 
+// Regression (2026-12-24): redirected or piped (no TTY), `shell` printed the JSON envelope and exited 0
+// even when the remote command failed, so `androidctl shell ls /nope > out || …` never saw the failure.
+test('CLI: shell keeps raw output and the remote exit code when redirected; --json keeps the exit code', async () => {
+  const useCases = { ...echo, shell: { execute: async (i: { command: string }) => ({ stdout: `ran: ${i.command}\n`, stderr: 'boom\n', exitCode: 1, truncated: false }) } } as unknown as UseCases;
+  const out: string[] = [];
+  const err: string[] = [];
+  assert.equal(await runCli(['shell', 'ls', '/nope'], useCases, { env: {}, out: t => out.push(t), err: t => err.push(t), isTTY: false }, '1'), 1);
+  assert.deepEqual(out, ['ran: ls /nope']);
+  assert.deepEqual(err, ['boom']);
+
+  const jsonOut: string[] = [];
+  assert.equal(await runCli(['shell', '--json', 'ls', '/nope'], useCases, { env: {}, out: t => jsonOut.push(t), err: () => {}, isTTY: false }, '1'), 1);
+  assert.equal(JSON.parse(jsonOut[0]).data.exitCode, 1);
+});
+
 test('CLI honours the read-only policy too', async () => {
   const err: string[] = [];
   const code = await runCli(['reboot', '--yes'], echo, { env: {}, out: () => {}, err: t => err.push(t) }, '1', { policy: 'read-only' });
