@@ -75,6 +75,23 @@ test('archive script follows a symlinked source such as /sdcard into its files',
   }
 });
 
+// Regression (2026-12-24): a source whose name starts with `-` reached tar as an option
+// (`tar: Unknown option 'raro'`), so the backup of `/sdcard/-raro` failed with nothing archived.
+test('archive script treats a source named like an option as a path', { skip: process.platform === 'win32' && 'needs a POSIX sh and tar' }, async () => {
+  const root = await tempDir();
+  try {
+    await fs.mkdir(path.join(root, '-raro'), { recursive: true });
+    await fs.writeFile(path.join(root, '-raro', 'doc.txt'), 'doc');
+    await fs.writeFile(path.join(root, '--exclude=*'), 'x');
+    const dir = archiveEntries(path.join(root, '-raro'), root);
+    assert.equal(dir.status, '0');
+    assert.ok(dir.entries.some(entry => entry.endsWith('-raro/doc.txt')), `got ${dir.entries.join(', ')}`);
+    assert.equal(archiveEntries(path.join(root, '--exclude=*'), root).entries.length, 1);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 /** A file-existence check that only knows the given paths. */
 const only = (...paths: string[]) => (p: string) => paths.includes(p);
 

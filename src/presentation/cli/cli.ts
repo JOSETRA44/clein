@@ -228,12 +228,16 @@ export async function runCli(argv: string[], useCases: UseCases, io: CliIo, vers
       const saved = await saveReport(input.output, data as HealthReport);
       if (!json) io.err(ui.green('✔ ') + 'Report saved to ' + ui.bold(saved));
     }
-    if (command.id === 'shell_exec' && !json) {
-      // Behave like a shell: raw output and the remote exit code.
+    if (command.id === 'shell_exec') {
+      // Behave like a shell: raw output (also when redirected; JSON only with an explicit --json)
+      // and the remote exit code in both cases, so scripts see a failed command.
       const r = data as { stdout: string; stderr: string; exitCode: number; truncated: boolean };
-      if (r.stdout) io.out(r.stdout.replace(/\r?\n$/, ''));
-      if (r.stderr) io.err(r.stderr.replace(/\r?\n$/, ''));
-      if (r.truncated) io.err(ui.yellow('▲ output truncated'));
+      if (flags.json === true) io.out(JSON.stringify(successPayload(data), null, 2));
+      else {
+        if (r.stdout) io.out(r.stdout.replace(/\r?\n$/, ''));
+        if (r.stderr) io.err(r.stderr.replace(/\r?\n$/, ''));
+        if (r.truncated) io.err(ui.yellow('▲ output truncated'));
+      }
       return r.exitCode;
     }
     io.out(json ? JSON.stringify(successPayload(data), null, 2) : render(command, data, ui));

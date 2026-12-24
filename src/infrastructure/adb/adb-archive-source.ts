@@ -59,7 +59,8 @@ export class AdbArchiveSource implements DeviceArchiveSource {
  * The path is resolved first: `/sdcard` is a symbolic link to
  * `/storage/emulated/0`, and tar stores a link as a link, so archiving it
  * as given produced a "valid" backup holding a single symlink and no files.
- * The archive entry takes the name of the real target (e.g. `0/DCIM/...`).
+ * The archive entry takes the name of the real target (e.g. `0/DCIM/...`;
+ * `./-raro/...` when that name starts with `-`).
  */
 export function archiveScript(devicePath: string, errors: string, status: string): string {
   const requested = shellQuote(devicePath);
@@ -67,6 +68,8 @@ export function archiveScript(devicePath: string, errors: string, status: string
     // Very old devices lack `readlink -f`; they keep the path as given.
     `src=$(readlink -f ${requested} 2>/dev/null); [ -n "$src" ] || src=${requested}`,
     'dir=$(dirname "$src"); name=$(basename "$src"); [ "$name" = / ] && name=.',
+    // A name such as `-raro` or `--exclude=*` would be read by tar as an option.
+    'case "$name" in -*) name="./$name";; esac',
     `tar -cf - -C "$dir" "$name" 2>${errors}; echo $? >${status}`
   ].join('; ');
 }

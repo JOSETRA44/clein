@@ -71,3 +71,37 @@ test('recursive deletes of the root are refused in any spelling, even wrapped in
   expectRisk('blocked', ['rm -Rf /', 'rm -f -r /', 'rm --recursive --force /', 'rm --no-preserve-root -rf /', 'rm -rf -- /', 'rm -rf "/"', "sh -c 'rm -rf /'", 'rm -rf /.']);
   expectRisk('write', ['rm -rf /sdcard/Download/old', 'rm -f /x']);
 });
+
+test('commands reproduced as state changes on real tools are never read-only (2026-12-24 audit)', () => {
+  expectRisk('write', [
+    // toybox sed and GNU sed both accept the w filename / s///w flag without a space.
+    "sed -n '1w/sdcard/x' f", "sed 's/a/b/w/sdcard/x' f", "sed -n '/a/w/sdcard/x' f", "sed '$!{w/sdcard/x' -e '}' f", "sed '1e reboot' f",
+    // A `;` or `}` inside an awk string hid the redirection that follows it.
+    `awk '{print("a;") > "/sdcard/x"}' f`, `awk 'BEGIN{print "}" > "/sdcard/x"}'`, `awk 'BEGIN{printf("%s;", 1) >> "/sdcard/x"}'`,
+    // iproute2 accepts any unambiguous prefix (`s` = set) and runs scripts with -batch.
+    'ip l s wlan0 down', 'ip a a 10.0.0.9/24 dev wlan0', 'ip r fl all', 'ip -b /sdcard/cmds', 'ip -force -batch /sdcard/cmds', 'ip netns exec x id',
+    // ifconfig flag actions (`-arp`, `-promisc`) are not positionals.
+    'ifconfig wlan0 -arp', 'ifconfig wlan0 -promisc',
+    // getopt_long (bionic, glibc) accepts abbreviated long options.
+    'logcat --cl', 'logcat --fi=/sdcard/l.txt', 'logcat --fil /sdcard/l.txt', 'logcat --pru=~1000', 'logcat --buffer-s=16M', 'sed --in s/a/b/ f', 'sort --out=/sdcard/f f', 'dmesg --cle',
+    // `-` is a file operand for GNU uniq: its second operand is still written.
+    'echo x | uniq - /sdcard/pwned',
+    // An unquoted wildcard that can expand to a leading `-` lets a file named `-delete` become an option.
+    'cd /sdcard/Download && find /sdcard/DCIM -[d]elete', 'find /sdcard/DCIM *', 'logcat *:E',
+    // BatteryStatsService accepts these dump arguments as commands (read from AOSP, not run on a device).
+    'dumpsys batterystats --reset-all', 'dumpsys batterystats --enable full-history', 'dumpsys batterystats --disable no-auto-reset', 'dumpsys procstats --clear'
+  ]);
+  expectRisk('read', [
+    'ip a', 'ip addr show dev wlan0', 'ip -4 -br addr', 'ip -s link ls', 'ip route get 8.8.8.8', 'ip -j -p neigh sh', 'ip rule list',
+    'ifconfig', 'ifconfig -a', 'logcat --buffer-size', 'logcat --prune', 'logcat --format=threadtime -d',
+    "sed -n '/error/p' f", "sed 's/new/old/g; s/we/they/' f", "sed -n '1,/^$/{/x/p}' f", "sed 's|/w|/x|' f", "sed 'y/abc/xyz/' f", "sed -e '1i\\header' f",
+    `awk '{print "a>b"}' f`, `awk '$3 > 100 {print $1}' f`,
+    'find /sdcard/DCIM/* -name x', 'logcat "*:E"', 'ls *', 'grep -r x *',
+    'dumpsys batterystats', 'dumpsys procstats --hours 3'
+  ]);
+});
+
+test('the root is refused however its path is spelled', () => {
+  expectRisk('blocked', ['rm -rf //', 'rm -rf /./', 'rm -rf /..', 'rm -rf /../..', 'rm -rf ///*', "rm -rf '//'"]);
+  expectRisk('write', ['rm -rf /sdcard/..x', 'rm -rf ./']);
+});
