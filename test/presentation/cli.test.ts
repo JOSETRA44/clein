@@ -96,7 +96,7 @@ test('terminal mode renders human views and friendly errors', async () => {
   }, { NO_COLOR: '1' }, true);
   assert.equal(await h.run('devices'), 0);
   assert.match(h.out[0], /S1\s+—\s+adb\s+unauthorized\s+Authorize USB debugging/);
-  assert.equal(await h.run('storage', 'trim-caches'), 1);
+  assert.equal(await h.run('storage', 'trim-caches', '--yes'), 1);
   assert.match(h.err[0], /^✖ x/);
 });
 

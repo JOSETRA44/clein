@@ -16,7 +16,7 @@ export function parseAdbDevices(stdout: string): Device[] {
     .map(line => {
       const [id, state, ...rest] = line.split(/\s+/);
       const details = Object.fromEntries(rest.filter(t => t.includes(':')).map(t => [t.slice(0, t.indexOf(':')), t.slice(t.indexOf(':') + 1)]));
-      return describeAdbDevice(id, normaliseAdbState(state), {
+      return describeAdbDevice(id, normaliseAdbState(state, rest[0]), {
         ...(details.model ? { model: details.model.replace(/_/g, ' ') } : {}),
         ...(details.product ? { product: details.product } : {})
       });

@@ -36,13 +36,13 @@ test('executor: read-only policy refuses writes, and every non-read call is audi
 // typed text went into audit.jsonl (and the androidctl://audit MCP resource) in clear.
 test('executor: text typed with input_text never reaches the audit log', async () => {
   const audit = new MemoryAudit();
-  await executeCommand(command('input_text'), { useCases: echo }, { deviceId: 'S1', text: 'hunter2-wifi-pass' }, { policy: 'standard', audit, channel: 'mcp' });
+  await executeCommand(command('input_text'), { useCases: echo }, { deviceId: 'S1', text: 'hunter2-wifi-pass', confirm: true }, { policy: 'standard', audit, channel: 'mcp' });
   await assert.rejects(executeCommand(command('input_text'), { useCases: echo }, { text: '4321' }, { policy: 'read-only', audit, channel: 'cli' }), { code: 'POLICY_DENIED' });
-  assert.deepEqual(audit.entries.map(e => e.input), [{ deviceId: 'S1', text: '[redacted]' }, { text: '[redacted]' }]);
+  assert.deepEqual(audit.entries.map(e => e.input), [{ deviceId: 'S1', text: '[redacted]', confirm: true }, { text: '[redacted]' }]);
   assert.doesNotMatch(JSON.stringify(audit.entries), /hunter2|4321/);
   // Selectors of other commands stay readable: they are labels on screen, not secrets.
-  await executeCommand(command('ui_tap'), { useCases: echo }, { text: 'Allow' }, { policy: 'standard', audit, channel: 'cli' });
-  assert.deepEqual(audit.entries.at(-1)?.input, { text: 'Allow' });
+  await executeCommand(command('ui_tap'), { useCases: echo }, { text: 'Allow', confirm: true }, { policy: 'standard', audit, channel: 'cli' });
+  assert.deepEqual(audit.entries.at(-1)?.input, { text: 'Allow', confirm: true });
 });
 
 async function mcpClient(policy: 'read-only' | 'standard') {

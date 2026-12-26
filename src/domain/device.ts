@@ -4,6 +4,8 @@ export type DeviceState =
   | 'device'
   | 'unauthorized'
   | 'offline'
+  /** Linux: adb sees the phone but this user may not open its USB device (missing udev rules). */
+  | 'no_permissions'
   | 'recovery'
   | 'sideload'
   | 'bootloader'
@@ -29,6 +31,7 @@ const ADB_STATE_RULES: Record<DeviceState, { capabilities: Capability[]; limitat
   device: { capabilities: ['shell', 'pull', 'push', 'logcat', 'packages', 'backup'], limitations: [] },
   unauthorized: { capabilities: [], limitations: ['Authorize USB debugging on the phone, then reconnect'] },
   offline: { capabilities: [], limitations: ['Device is offline; reconnect the cable or restart the ADB server'] },
+  no_permissions: { capabilities: [], limitations: ['This PC user may not open the USB device (missing udev rules?); run `androidctl doctor`'] },
   recovery: { capabilities: ['shell'], limitations: ['Recovery mode: only recovery-provided shell commands are available'] },
   sideload: { capabilities: [], limitations: ['Sideload mode only accepts OTA packages'] },
   bootloader: { capabilities: [], limitations: ['Bootloader mode: use fastboot tooling'] },
@@ -36,7 +39,9 @@ const ADB_STATE_RULES: Record<DeviceState, { capabilities: Capability[]; limitat
   unknown: { capabilities: [], limitations: ['Unrecognised device state; no operations are considered safe'] }
 };
 
-export function normaliseAdbState(raw: string | undefined): DeviceState {
+export function normaliseAdbState(raw: string | undefined, next?: string): DeviceState {
+  // `adb devices` prints this state as two words: `no permissions (…)` or `no permissions;`.
+  if (raw === 'no' && next !== undefined && /^permissions/.test(next)) return 'no_permissions';
   return raw && KNOWN_ADB_STATES.has(raw) ? (raw as DeviceState) : 'unknown';
 }
 

@@ -193,7 +193,8 @@ export class AdbLogSource implements LogSource {
 }
 
 export class LocalToolchainProbe implements ToolchainProbe {
-  constructor(private readonly tools: { name: string; path: string; versionArgs: string[] }[]) {}
+  /** `identity` must appear in the version output: another program named `adb` on PATH is not adb. */
+  constructor(private readonly tools: { name: string; path: string; versionArgs: string[]; identity?: RegExp }[]) {}
 
   async check(): Promise<ToolStatus[]> {
     return Promise.all(this.tools.map(async tool => {
@@ -201,9 +202,17 @@ export class LocalToolchainProbe implements ToolchainProbe {
         const result = await runCommand(tool.path, tool.versionArgs, { timeoutMs: 15_000 });
         const text = `${result.stdout}\n${result.stderr}`;
         const version = /Version ([\w.-]+)/.exec(text)?.[1] ?? /(\d+\.\d+(?:\.\d+)?)/.exec(text)?.[1];
-        return { name: tool.name, path: tool.path, available: result.code === 0, ...(version ? { version } : {}) };
+        const failure = result.code !== 0 ? `exit ${result.code}${result.stderr.trim() ? `: ${result.stderr.trim().split('\n')[0]}` : ''}`
+          : tool.identity && !tool.identity.test(text) ? `\`${tool.versionArgs.join(' ')}\` did not identify it as ${tool.name}: ${text.trim().split('\n')[0] || 'no output'}`
+            : undefined;
+        return { name: tool.name, path: tool.path, available: failure === undefined, ...(version ? { version } : {}), ...(failure ? { detail: failure } : {}) };
       } catch (error) {
-        return { name: tool.name, path: tool.path, available: false, detail: error instanceof Error ? error.message : String(error) };
+        const cause = (error as { cause?: { code?: string } }).cause;
+        return {
+          name: tool.name, path: tool.path, available: false,
+          missing: cause?.code === 'ENOENT',
+          detail: error instanceof Error ? error.message : String(error)
+        };
       }
     }));
   }

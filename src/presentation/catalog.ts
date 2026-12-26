@@ -41,9 +41,20 @@ export interface CommandDefinition<S extends z.ZodRawShape = z.ZodRawShape> {
   cliOnly?: boolean;
   /** Input keys whose values are private (typed text may be a password) and never reach the audit log. */
   sensitive?: (keyof S & string)[];
+  /**
+   * How the phone-change rule applies: `always` — it changes the phone, so the
+   * executor refuses it without `confirm: true` (CLI `--yes`); `when-needed` —
+   * the use case decides per call (shell: only commands that are not
+   * read-only). Absent: it does not change the phone (read, or PC side only).
+   */
+  confirmation?: 'always' | 'when-needed';
 }
 
 function define<S extends z.ZodRawShape>(definition: CommandDefinition<S>): CommandDefinition {
+  // Every operation that always needs confirmation accepts it, on the CLI (--yes) and in its MCP schema.
+  if (definition.confirmation === 'always' && !('confirm' in definition.input)) {
+    return { ...definition, input: { ...definition.input, confirm } } as unknown as CommandDefinition;
+  }
   return definition as unknown as CommandDefinition;
 }
 
@@ -64,6 +75,26 @@ const logFilter = {
 };
 type LogFilterInput = { deviceId?: string; minLevel?: string; tag?: string; search?: string; pid?: number };
 const toFilter = (i: LogFilterInput) => ({ ...i, minLevel: i.minLevel as (typeof LOG_LEVELS)[number] | undefined });
+
+/**
+ * Write operations that do not change the phone (or only adb's connection
+ * plumbing), each with the reason. Every other write operation sets
+ * `confirmation`; test/presentation/confirmation.test.ts enforces that.
+ */
+export const PHONE_UNCHANGED: Record<string, string> = {
+  device_screenshot: 'reads the screen into a PC file',
+  files_pull: 'copies from the phone to the PC',
+  backup_start: 'reads the phone; its status files in /data/local/tmp are removed afterwards',
+  backup_export: 'writes a PC file',
+  screen_record: 'reads the screen; the temporary recording on the phone is removed',
+  wireless_pair: 'the pairing code shown on the phone is the owner\'s consent',
+  wireless_connect: 'connects adb on the PC',
+  wireless_disconnect: 'disconnects adb on the PC',
+  ports_forward: 'listens on the PC',
+  ports_reverse: 'adb port mapping that ends with the connection',
+  ports_remove: 'removes an adb port mapping',
+  mirror: 'opens scrcpy; the person at the PC drives it'
+};
 
 export const CATALOG: CommandDefinition[] = [
   /* Devices */
@@ -101,7 +132,8 @@ export const CATALOG: CommandDefinition[] = [
   }),
   define({
     id: 'doctor', path: ['doctor'], group: 'Devices', safety: 'read',
-    summary: 'Check adb/fastboot/scrcpy installation and device connectivity',
+    summary: 'Diagnose the PC and phone connection; every problem comes with a Fix',
+    description: 'Checks Node.js, adb (presence, whether it runs, platform-tools version), fastboot and scrcpy, the connected phones and their state (authorized, unauthorized, offline, no USB permissions, bootloader/recovery), the data folder and the androidctl settings. Every problem has a recommendation; ready is false when something blocks working with a phone. Changes nothing on the phone or the PC (adb devices starts the adb server if it is not running). Run it first when anything fails.',
     input: {},
     run: ctx => ctx.useCases.runDoctor.execute()
   }),
@@ -122,7 +154,7 @@ export const CATALOG: CommandDefinition[] = [
     run: (ctx, i) => ctx.useCases.findLargestFiles.execute(i)
   }),
   define({
-    id: 'storage_trim_caches', path: ['storage', 'trim-caches'], group: 'Storage', safety: 'destructive',
+    id: 'storage_trim_caches', path: ['storage', 'trim-caches'], group: 'Storage', safety: 'destructive', confirmation: 'always',
     summary: 'Ask Android to drop all app caches (no user data is deleted)',
     input: { deviceId, confirm },
     run: (ctx, i) => ctx.useCases.trimCaches.execute(i)
@@ -164,7 +196,7 @@ export const CATALOG: CommandDefinition[] = [
     run: (ctx, i) => ctx.useCases.pullFile.execute({ ...i, output: i.output ?? i.path.split('/').pop() ?? 'pulled.bin' }, ctx.onProgress)
   }),
   define({
-    id: 'files_push', path: ['files', 'push'], group: 'Files', safety: 'write',
+    id: 'files_push', path: ['files', 'push'], group: 'Files', safety: 'write', confirmation: 'always',
     summary: 'Copy a local file to the device (asks before overwriting)',
     input: { deviceId, localPath: z.string().min(1).describe('Local file'), path: devicePath(), confirm },
     positional: ['localPath', 'path'],
@@ -228,14 +260,14 @@ export const CATALOG: CommandDefinition[] = [
     run: (ctx, i) => ctx.useCases.ping.execute(i)
   }),
   define({
-    id: 'net_wifi', path: ['net', 'wifi'], group: 'Network', safety: 'write',
-    summary: 'Turn Wi-Fi on or off (off needs confirmation)',
+    id: 'net_wifi', path: ['net', 'wifi'], group: 'Network', safety: 'write', confirmation: 'always',
+    summary: 'Turn Wi-Fi on or off',
     input: { deviceId, state: z.enum(['on', 'off']).describe('on | off'), confirm },
     positional: ['state'],
     run: (ctx, i) => ctx.useCases.setWifi.execute({ deviceId: i.deviceId, enabled: i.state === 'on', confirm: i.confirm })
   }),
   define({
-    id: 'wireless_enable', path: ['wireless', 'enable'], group: 'Network', safety: 'write',
+    id: 'wireless_enable', path: ['wireless', 'enable'], group: 'Network', safety: 'write', confirmation: 'always',
     summary: 'Switch a USB-connected device to wireless adb and connect to it',
     input: { deviceId, port: count('TCP port (default 5555)', 65535) },
     run: (ctx, i) => ctx.useCases.wireless.enable(i)
@@ -314,14 +346,14 @@ export const CATALOG: CommandDefinition[] = [
     run: (ctx, i) => ctx.useCases.appPermissions.execute(i)
   }),
   define({
-    id: 'perms_revoke', path: ['perms', 'revoke'], group: 'Security', safety: 'write',
+    id: 'perms_revoke', path: ['perms', 'revoke'], group: 'Security', safety: 'write', confirmation: 'always',
     summary: 'Revoke a runtime permission (CAMERA or android.permission.CAMERA)',
     input: { deviceId, packageName: z.string().min(1).describe('Package name'), permission: z.string().min(1).describe('Permission'), confirm },
     positional: ['packageName', 'permission'],
     run: (ctx, i) => ctx.useCases.setPermission.execute({ ...i, grant: false })
   }),
   define({
-    id: 'perms_grant', path: ['perms', 'grant'], group: 'Security', safety: 'write',
+    id: 'perms_grant', path: ['perms', 'grant'], group: 'Security', safety: 'write', confirmation: 'always',
     summary: 'Grant a runtime permission to an app',
     input: { deviceId, packageName: z.string().min(1).describe('Package name'), permission: z.string().min(1).describe('Permission'), confirm },
     positional: ['packageName', 'permission'],
@@ -346,7 +378,7 @@ export const CATALOG: CommandDefinition[] = [
     run: (ctx, i) => ctx.useCases.processes.execute(i)
   }),
   define({
-    id: 'apps_install', path: ['apps', 'install'], group: 'Apps', safety: 'write',
+    id: 'apps_install', path: ['apps', 'install'], group: 'Apps', safety: 'write', confirmation: 'always',
     summary: 'Install an APK (comma-separated files = split APKs)',
     input: {
       deviceId, apk: z.string().min(1).describe('Path to the .apk (comma-separated for splits)'),
@@ -356,35 +388,35 @@ export const CATALOG: CommandDefinition[] = [
     run: (ctx, i) => ctx.useCases.apps.install({ deviceId: i.deviceId, apks: i.apk.split(',').map(s => s.trim()).filter(Boolean), grantAll: i.grantAll, downgrade: i.downgrade })
   }),
   define({
-    id: 'apps_uninstall', path: ['apps', 'uninstall'], group: 'Apps', safety: 'destructive',
+    id: 'apps_uninstall', path: ['apps', 'uninstall'], group: 'Apps', safety: 'destructive', confirmation: 'always',
     summary: 'Uninstall an app (system apps: removed for the user, restorable)',
     input: { deviceId, packageName: z.string().min(1).describe('Package name'), keepData: z.boolean().optional().describe('Keep data and cache'), confirm },
     positional: ['packageName'],
     run: (ctx, i) => ctx.useCases.apps.uninstall(i)
   }),
   define({
-    id: 'apps_restore', path: ['apps', 'restore'], group: 'Apps', safety: 'write',
+    id: 'apps_restore', path: ['apps', 'restore'], group: 'Apps', safety: 'write', confirmation: 'always',
     summary: 'Re-enable a system app removed with apps uninstall',
     input: { deviceId, packageName: z.string().min(1).describe('Package name') },
     positional: ['packageName'],
     run: (ctx, i) => ctx.useCases.apps.restore(i)
   }),
   define({
-    id: 'apps_launch', path: ['apps', 'launch'], group: 'Apps', safety: 'write',
+    id: 'apps_launch', path: ['apps', 'launch'], group: 'Apps', safety: 'write', confirmation: 'always',
     summary: 'Start the launcher activity of an app',
     input: { deviceId, packageName: z.string().min(1).describe('Package name') },
     positional: ['packageName'],
     run: (ctx, i) => ctx.useCases.apps.launch(i)
   }),
   define({
-    id: 'apps_stop', path: ['apps', 'stop'], group: 'Apps', safety: 'write',
+    id: 'apps_stop', path: ['apps', 'stop'], group: 'Apps', safety: 'write', confirmation: 'always',
     summary: 'Force-stop an app',
     input: { deviceId, packageName: z.string().min(1).describe('Package name') },
     positional: ['packageName'],
     run: (ctx, i) => ctx.useCases.apps.stop(i)
   }),
   define({
-    id: 'apps_clear', path: ['apps', 'clear'], group: 'Apps', safety: 'destructive',
+    id: 'apps_clear', path: ['apps', 'clear'], group: 'Apps', safety: 'destructive', confirmation: 'always',
     summary: 'Delete all data of an app (irreversible)',
     input: { deviceId, packageName: z.string().min(1).describe('Package name'), confirm },
     positional: ['packageName'],
@@ -393,7 +425,7 @@ export const CATALOG: CommandDefinition[] = [
 
   /* Shell */
   define({
-    id: 'shell_exec', path: ['shell'], group: 'Shell', safety: 'write',
+    id: 'shell_exec', path: ['shell'], group: 'Shell', safety: 'write', confirmation: 'when-needed',
     summary: 'Run a device shell command (read-only commands run directly; others need confirmation)',
     description: 'Run a shell command on the device. Read-only commands (getprop, dumpsys, ls, cat...) run directly; anything that may change state requires confirm: true; commands that can wipe or brick the device are always refused. Output is capped at 256 KB.',
     input: {
@@ -412,20 +444,20 @@ export const CATALOG: CommandDefinition[] = [
     run: (ctx, i) => ctx.useCases.headless.state(i)
   }),
   define({
-    id: 'screen_wake', path: ['screen', 'wake'], group: 'Headless', safety: 'write',
+    id: 'screen_wake', path: ['screen', 'wake'], group: 'Headless', safety: 'write', confirmation: 'always',
     summary: 'Wake the device and dismiss a swipe-only keyguard',
     input: { deviceId },
     run: (ctx, i) => ctx.useCases.headless.wake(i)
   }),
   define({
-    id: 'screen_stay_awake', path: ['screen', 'stay-awake'], group: 'Headless', safety: 'write',
+    id: 'screen_stay_awake', path: ['screen', 'stay-awake'], group: 'Headless', safety: 'write', confirmation: 'always',
     summary: 'Keep the screen on while powered (on/off)',
     input: { deviceId, state: z.enum(['on', 'off']).describe('on | off') },
     positional: ['state'],
     run: (ctx, i) => ctx.useCases.headless.stayAwake({ deviceId: i.deviceId, enabled: i.state === 'on' })
   }),
   define({
-    id: 'screen_timeout', path: ['screen', 'timeout'], group: 'Headless', safety: 'write',
+    id: 'screen_timeout', path: ['screen', 'timeout'], group: 'Headless', safety: 'write', confirmation: 'always',
     summary: 'Set the screen-off timeout in seconds',
     input: { deviceId, seconds: z.coerce.number().int().describe('10-86400') },
     positional: ['seconds'],
@@ -439,28 +471,28 @@ export const CATALOG: CommandDefinition[] = [
     run: (ctx, i) => ctx.useCases.headless.record(i)
   }),
   define({
-    id: 'input_key', path: ['input', 'key'], group: 'Headless', safety: 'write',
+    id: 'input_key', path: ['input', 'key'], group: 'Headless', safety: 'write', confirmation: 'always',
     summary: 'Press a key (home, back, enter, power, wakeup, volume-up...)',
     input: { deviceId, key: z.string().min(1).describe('Key name or numeric keycode'), longPress: z.boolean().optional().describe('Long press') },
     positional: ['key'],
     run: (ctx, i) => ctx.useCases.headless.key(i)
   }),
   define({
-    id: 'input_tap', path: ['input', 'tap'], group: 'Headless', safety: 'write',
+    id: 'input_tap', path: ['input', 'tap'], group: 'Headless', safety: 'write', confirmation: 'always',
     summary: 'Tap screen coordinates',
     input: { deviceId, x: z.coerce.number().int().nonnegative().describe('X in pixels'), y: z.coerce.number().int().nonnegative().describe('Y in pixels') },
     positional: ['x', 'y'],
     run: (ctx, i) => ctx.useCases.headless.tap(i)
   }),
   define({
-    id: 'input_swipe', path: ['input', 'swipe'], group: 'Headless', safety: 'write',
+    id: 'input_swipe', path: ['input', 'swipe'], group: 'Headless', safety: 'write', confirmation: 'always',
     summary: 'Swipe up/down/left/right across the screen',
     input: { deviceId, direction: z.enum(['up', 'down', 'left', 'right']).describe('Direction'), durationMs: count('Duration (default 300)', 5000) },
     positional: ['direction'],
     run: (ctx, i) => ctx.useCases.headless.swipe(i)
   }),
   define({
-    id: 'input_text', path: ['input', 'text'], group: 'Headless', safety: 'write',
+    id: 'input_text', path: ['input', 'text'], group: 'Headless', safety: 'write', confirmation: 'always',
     summary: 'Type text into the focused field (printable ASCII)',
     input: { deviceId, text: z.string().min(1).max(1000).describe('Text to type') },
     positional: ['text'], sensitive: ['text'],
@@ -475,7 +507,7 @@ export const CATALOG: CommandDefinition[] = [
     run: (ctx, i) => ctx.useCases.headless.dumpUi(i)
   }),
   define({
-    id: 'ui_tap', path: ['ui', 'tap'], group: 'Headless', safety: 'write',
+    id: 'ui_tap', path: ['ui', 'tap'], group: 'Headless', safety: 'write', confirmation: 'always',
     summary: 'Tap an element by text, resource id or description',
     input: {
       deviceId, text: z.string().optional().describe('Visible text'), id: z.string().optional().describe('Resource id (full or short)'),
@@ -506,7 +538,7 @@ export const CATALOG: CommandDefinition[] = [
     run: (ctx, i) => ctx.useCases.mirror.execute(i)
   }),
   define({
-    id: 'reboot', path: ['reboot'], group: 'Headless', safety: 'destructive',
+    id: 'reboot', path: ['reboot'], group: 'Headless', safety: 'destructive', confirmation: 'always',
     summary: 'Reboot into system, recovery, bootloader or sideload',
     input: { deviceId, target: z.enum(['system', 'recovery', 'bootloader', 'sideload']).optional().describe('Default system'), confirm },
     positional: ['target'],

@@ -1,11 +1,13 @@
-import { assertDevicePath } from '../../domain/backup.js';
+import { assertDevicePath, MIN_SECRET_LENGTH } from '../../domain/backup.js';
+import type { Device } from '../../domain/device.js';
+import { diagnoseEnvironment, type EnvironmentDiagnosis, type ToolFact } from '../../domain/environment.js';
 import { assertConfirmed, NotFoundError, ValidationError } from '../../domain/errors.js';
 import type { Finding } from '../../domain/findings.js';
 import { assertPackageName, matchesLogFilter, type AppDetails, type AppSummary, type LogEntry, type LogFilter, type RemoteFileEntry } from '../../domain/inspection.js';
 import { assessStorage, rankApps, type AppStorage, type DiskEntry, type StorageCategories, type VolumeUsage } from '../../domain/storage.js';
 import { assessVitals, type DeviceVitals } from '../../domain/vitals.js';
 import { requireCapability } from '../device-lookup.js';
-import type { AppCatalog, DeviceGateway, FileBrowser, LogSource, ProgressListener, ScreenCapture, StorageProbe, ToolchainProbe, ToolStatus, VitalsProbe } from '../ports.js';
+import type { AppCatalog, DeviceGateway, EnvironmentProbe, FileBrowser, LogSource, ProgressListener, ScreenCapture, StorageProbe, ToolchainProbe, ToolStatus, VitalsProbe } from '../ports.js';
 
 /* ── Storage ─────────────────────────────────────────────────────────── */
 
@@ -191,27 +193,54 @@ function hasFilter(filter: LogFilter): boolean {
 
 /* ── Environment ─────────────────────────────────────────────────────── */
 
-export class RunDoctor {
-  constructor(private readonly toolchain: ToolchainProbe, private readonly devices: DeviceGateway) {}
+export interface DoctorReport extends EnvironmentDiagnosis {
+  node: string;
+  platform: string;
+  tools: ToolStatus[];
+  /** Phones adb (and fastboot) report, in any state; empty when adb could not be asked. */
+  devices: Device[];
+  dataDir: string;
+}
 
-  async execute(): Promise<{ tools: ToolStatus[]; devices: number; findings: Finding[] }> {
-    const tools = await this.toolchain.check();
-    const findings: Finding[] = [];
-    const adb = tools.find(t => t.name === 'adb');
-    let deviceCount = 0;
-    if (!adb?.available) {
-      findings.push({ severity: 'critical', code: 'ADB_MISSING', message: 'adb was not found', recommendation: 'Install Android SDK platform-tools (or your system package of adb) so adb is on PATH, or set ANDROIDCTL_ADB_PATH' });
-    } else {
-      const devices = await this.devices.listDevices();
-      deviceCount = devices.length;
-      if (devices.length === 0) findings.push({ severity: 'warning', code: 'NO_DEVICES', message: 'No devices connected', recommendation: 'Enable Developer options › USB debugging and accept the RSA prompt' });
-      for (const d of devices) {
-        for (const limitation of d.limitations) findings.push({ severity: 'warning', code: 'DEVICE_LIMITED', subject: d.id, message: limitation });
+/**
+ * Diagnoses the real environment. It only runs version queries and
+ * `adb devices` / `fastboot devices` (which, like any adb command, start the
+ * adb server on the PC if it is not running); it never changes the phone.
+ */
+export class RunDoctor {
+  constructor(private readonly toolchain: ToolchainProbe, private readonly devices: DeviceGateway, private readonly env: EnvironmentProbe) {}
+
+  async execute(): Promise<DoctorReport> {
+    const [tools, dataDir] = await Promise.all([this.toolchain.check(), this.env.dataDir()]);
+    const facts: ToolFact[] = tools.map(t => ({
+      name: t.name, path: t.path,
+      state: t.available ? 'ok' : t.missing ? 'missing' : 'failed',
+      ...(t.version ? { version: t.version } : {}),
+      ...(t.detail ? { detail: t.detail } : {})
+    }));
+    let devices: Device[] | undefined;
+    let deviceListError: string | undefined;
+    if (facts.find(t => t.name === 'adb')?.state === 'ok') {
+      try {
+        devices = await this.devices.listDevices();
+      } catch (error) {
+        // adb prints its progress first ("* daemon not running…"); the last line says what went wrong.
+        const message = (error instanceof Error ? error.message : String(error)).replace(/^adb devices failed:\s*/, '');
+        deviceListError = message.split(/\r?\n/).map(l => l.trim()).filter(Boolean).pop() ?? message;
       }
     }
-    for (const tool of tools.filter(t => !t.available && t.name !== 'adb')) {
-      findings.push({ severity: 'info', code: 'OPTIONAL_TOOL_MISSING', subject: tool.name, message: `${tool.name} not found (optional)` });
-    }
-    return { tools, devices: deviceCount, findings };
+    const secretLength = this.env.backupSecretLength();
+    const diagnosis = diagnoseEnvironment({
+      platform: this.env.platform(),
+      nodeVersion: this.env.nodeVersion(),
+      tools: facts,
+      ...(devices ? { devices } : {}),
+      ...(deviceListError !== undefined ? { deviceListError } : {}),
+      dataDir,
+      configWarnings: this.env.configWarnings(),
+      backupSecret: secretLength === undefined ? 'unset' : secretLength < MIN_SECRET_LENGTH ? 'too_short' : 'ok',
+      minSecretLength: MIN_SECRET_LENGTH
+    });
+    return { ...diagnosis, node: this.env.nodeVersion(), platform: this.env.platform(), tools, devices: devices ?? [], dataDir: dataDir.path };
   }
 }

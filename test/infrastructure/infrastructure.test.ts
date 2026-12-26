@@ -25,7 +25,7 @@ test('parses `adb devices -l` including details and odd states', () => {
   assert.deepEqual(devices.map(d => [d.id, d.state, d.model]), [
     ['148027058D011036', 'device', 'SM A505F'],
     ['emulator-5554', 'unauthorized', undefined],
-    ['ZY22', 'unknown', undefined]
+    ['ZY22', 'no_permissions', undefined]
   ]);
 });
 
