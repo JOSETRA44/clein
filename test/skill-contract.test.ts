@@ -23,8 +23,10 @@ import { tempDir } from './support/fakes.js';
  */
 const ROOT = path.resolve(import.meta.dirname, '..');
 const SKILL_DIR = path.join(ROOT, 'skills', 'android-device-recovery');
-const SKILL = fs.readFileSync(path.join(SKILL_DIR, 'SKILL.md'), 'utf8');
-const SOURCE = (file: string) => fs.readFileSync(path.join(ROOT, 'src', file), 'utf8');
+// A Windows checkout may turn line endings into CRLF; the patterns below expect LF.
+const read = (file: string) => fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+const SKILL = read(path.join(SKILL_DIR, 'SKILL.md'));
+const SOURCE = (file: string) => read(path.join(ROOT, 'src', file));
 
 const frontmatter = /^---\n([\s\S]*?)\n---\n/.exec(SKILL)?.[1] ?? '';
 const body = SKILL.slice(SKILL.indexOf('\n---\n', 4) + 5);
