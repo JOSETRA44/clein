@@ -1,4 +1,4 @@
-import { PolicyDeniedError } from '../domain/errors.js';
+import { assertConfirmed, PolicyDeniedError } from '../domain/errors.js';
 import type { AuditLog } from '../application/ports.js';
 import type { CommandContext, CommandDefinition } from './catalog.js';
 
@@ -13,8 +13,9 @@ export interface ExecutionOptions {
 
 /**
  * The single gate every operation passes through, for CLI and MCP alike:
- * policy check first, then the use case, then an audit entry for anything
- * that is not read-only (including denials and failures).
+ * policy check first, then the confirmation an operation that changes the
+ * phone needs, then the use case, then an audit entry for anything that is
+ * not read-only (including denials and failures).
  */
 export async function executeCommand(command: CommandDefinition, ctx: CommandContext, input: Record<string, unknown>, options: ExecutionOptions): Promise<unknown> {
   const now = options.now ?? (() => new Date());
@@ -38,6 +39,8 @@ export async function executeCommand(command: CommandDefinition, ctx: CommandCon
     throw error;
   }
   try {
+    // The phone-change rule, enforced here once for every operation that changes the phone, CLI and MCP alike.
+    if (command.confirmation === 'always') assertConfirmed(input.confirm === true, `\`${command.path.join(' ')}\``);
     const result = await command.run(ctx, input as never);
     await record('ok');
     return result;

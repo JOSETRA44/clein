@@ -69,6 +69,8 @@ function buildOptions(): Record<string, OptionSpec> {
 }
 
 const OPTIONS = buildOptions();
+/** Every flag the CLI accepts (without the leading `--`), for documentation checks. */
+export const CLI_FLAGS: readonly string[] = Object.keys(OPTIONS);
 
 /* ── Help ─────────────────────────────────────────────────────────────── */
 
@@ -111,10 +113,10 @@ export function renderHelp(ui: Ui, filterGroup?: string): string {
 
 function hintFor(error: ErrorPayload['error']): string | undefined {
   switch (error.code) {
-    case 'DEVICE_UNAVAILABLE': return 'Unlock the phone, accept the USB debugging prompt, then run `androidctl devices`';
+    case 'DEVICE_UNAVAILABLE': return 'Run `androidctl doctor`: it says what is wrong with the connection and how to fix it';
     case 'CONFIRMATION_REQUIRED': return 'Add --yes if you are sure';
     case 'EXTERNAL_TOOL': return 'Run `androidctl doctor` to check the toolchain';
-    case 'NOT_FOUND': return /^(Device not found|No devices)/.test(error.message) ? 'Run `androidctl devices` to see what is connected' : undefined;
+    case 'NOT_FOUND': return /^(Device not found|No devices)/.test(error.message) ? 'Run `androidctl doctor` to see what is connected and how to fix it' : undefined;
     default: return undefined;
   }
 }
@@ -241,6 +243,7 @@ export async function runCli(argv: string[], useCases: UseCases, io: CliIo, vers
       return r.exitCode;
     }
     io.out(json ? JSON.stringify(successPayload(data), null, 2) : render(command, data, ui));
+    if (command.id === 'doctor' && (data as { ready?: unknown }).ready === false) return 1;
     return isFailedVerification(data) ? 5 : 0;
   } catch (error) {
     const isArgError = typeof (error as { code?: unknown })?.code === 'string' && String((error as { code: string }).code).startsWith('ERR_PARSE_ARGS');

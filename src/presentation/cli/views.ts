@@ -3,7 +3,7 @@ import type { Finding } from '../../domain/findings.js';
 import type { AppDetails, AppSummary, LogEntry, RemoteFileEntry } from '../../domain/inspection.js';
 import type { DiskEntry, VolumeUsage } from '../../domain/storage.js';
 import { thermalStatusName, type DeviceVitals } from '../../domain/vitals.js';
-import type { StorageReport } from '../../application/use-cases/index.js';
+import type { DoctorReport, StorageReport } from '../../application/use-cases/index.js';
 import { formatAge, formatBytes, formatDuration, type Ui } from './ui.js';
 import { OPERATION_VIEWS } from './views-ops.js';
 
@@ -26,7 +26,7 @@ function volumeLine(v: VolumeUsage, ui: Ui): string {
 
 function stateColor(device: Device, ui: Ui): string {
   if (device.state === 'device') return ui.green(device.state);
-  if (device.state === 'unauthorized' || device.state === 'offline') return ui.red(device.state);
+  if (device.state === 'unauthorized' || device.state === 'offline' || device.state === 'no_permissions') return ui.red(device.state);
   return ui.yellow(device.state);
 }
 
@@ -104,10 +104,22 @@ export const VIEWS: Record<string, View> = {
 
   device_screenshot: (r: { localPath: string }, ui) => `  ${ui.green('✔')} Screenshot saved to ${ui.bold(r.localPath)}`,
 
-  doctor: (r: { tools: { name: string; available: boolean; version?: string; path: string }[]; devices: number; findings: Finding[] }, ui) =>
-    ui.table(['TOOL', 'STATUS', 'VERSION', 'PATH'], r.tools.map(t => [
-      ui.bold(t.name), t.available ? ui.green('✔ found') : ui.red('✖ missing'), t.version ?? '—', ui.dim(t.path)
-    ])) + `\n\n  ${ui.dim('Devices connected:')} ${r.devices}` + findings(r.findings, ui),
+  doctor: (r: DoctorReport, ui) => {
+    const tools = ui.table(['TOOL', 'STATUS', 'VERSION', 'PATH'], [
+      [ui.bold('node'), ui.green('✔ running'), r.node, ui.dim(r.platform)],
+      ...r.tools.map(t => [
+        ui.bold(t.name), t.available ? ui.green('✔ found') : t.missing ? ui.red('✖ missing') : ui.red('✖ fails'), t.version ?? '—', ui.dim(t.path)
+      ])
+    ]);
+    const devices = r.devices.length
+      ? r.devices.map(d => `  ${d.id}  ${stateColor(d, ui)}${d.model ? ui.dim(`  ${d.model}`) : ''}`).join('\n')
+      : `  ${ui.dim('none')}`;
+    const problems = r.findings.length
+      ? r.findings.map(f => `  ${ui.severity(f.severity)}${f.subject ? ui.bold(` [${f.subject}]`) : ''} ${f.message}${f.recommendation ? `\n             ${ui.bold('Fix:')} ${f.recommendation}` : ''}`).join('\n')
+      : `  ${ui.green('✔ No problems found')}`;
+    const verdict = r.ready ? ui.green('✔ Ready to work with a phone') : ui.red('✖ Not ready: fix the critical problems above');
+    return `${tools}\n\n  ${ui.dim('Devices')}\n${devices}\n\n${problems}\n\n  ${verdict}`;
+  },
 
   storage_analyze: (r: StorageReport, ui) => {
     const out = [ui.heading(`Storage · ${r.deviceId}`), volumeLine(r.volume, ui)];

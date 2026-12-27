@@ -34,7 +34,7 @@ Sin `npm link`, usa `node dist/main/cli.js` en lugar de `androidctl` en los ejem
 ## Inicio rápido
 
 ```powershell
-androidctl doctor                 # comprueba adb / fastboot / scrcpy y la conexión
+androidctl doctor                 # diagnostica PC y conexión; cada problema con su «Fix:»
 androidctl devices                # dispositivos conectados y qué se puede hacer con cada uno
 androidctl report                 # informe de salud completo con puntuación
 androidctl report salud.html      # el mismo informe en HTML (o .md)
@@ -62,6 +62,8 @@ Con un solo dispositivo conectado no hace falta `--device`. Las rutas se pueden 
 Opciones globales: `-d/--device`, `--json`, `-w/--watch` (`--interval s`), `-f/--follow`, `-y/--yes`, `--no-color`, `--` (todo lo siguiente es posicional). `androidctl <grupo>` muestra la ayuda del grupo.
 
 **Salida**: en terminal, colores, tablas y spinners (en stderr); redirigida, JSON (`{ success, data }`); `--follow`/`--watch` emiten NDJSON. `shell` se comporta como una shell: salida en bruto y el código de salida remoto, también redirigida o en una tubería (con `--json`, el sobre JSON y el mismo código de salida).
+
+**`doctor`**: revisa Node.js, `adb` (si falta, si está pero no funciona, si es otro programa con ese nombre en el `PATH`, o si es anterior a platform-tools 30, sin `wireless pair`; Debian 12 trae la 29.0.6), `fastboot` y `scrcpy`, el servidor de adb, cada teléfono y su estado (autorizado, no autorizado, offline, sin permisos USB en Linux, en bootloader o recovery), la carpeta de datos, `ANDROIDCTL_POLICY` y la longitud de `ANDROIDCTL_BACKUP_SECRET`. Cada problema trae una línea `Fix:` con el arreglo concreto para tu sistema. Sale con `1` si algo impide trabajar con un teléfono (`ready: false` en `--json`) y con `0` si solo hay avisos. No cambia nada en el teléfono ni en el PC; solo ejecuta `adb version` y `adb devices` (que, como cualquier orden de adb, arranca el servidor de adb si no estaba en marcha).
 
 **Códigos de salida**: `0` ok · `1` error · `2` entrada inválida · `3` no encontrado · `4` dispositivo no disponible · `5` integridad · `6` falta confirmación · `7` denegado por política.
 
@@ -91,7 +93,7 @@ androidctl backup export backups\<id>.androidbackup.manifest.json rescate.tar
 
 ## Seguridad
 
-- **Confirmación**: toda operación que cambia el dispositivo exige `--yes` (CLI) o `confirm: true` (MCP); la regla vive en el dominio, no en la interfaz.
+- **Confirmación**: toda operación que cambia el teléfono exige `--yes` (CLI) o `confirm: true` (MCP): instalar, parar, abrir o reactivar apps, pulsar teclas o tocar la pantalla (`input …`, `ui tap`), despertar la pantalla, cambiar su tiempo de apagado o el modo «siempre encendida», Wi-Fi, `wireless enable`, `files push`, permisos, cachés, desinstalar, borrar datos y reiniciar. `shell` la pide solo para lo que no es de lectura. No la piden las operaciones que no cambian el teléfono: capturas y grabaciones de pantalla, `files pull`, `backup create`/`export`, `wireless pair`/`connect`/`disconnect`, `ports …` y `mirror` (la lista y su motivo están en `PHONE_UNCHANGED`, en `src/presentation/catalog.ts`). Un test obliga a clasificar cada operación nueva.
 - **Política**: `ANDROIDCTL_POLICY=read-only` (o `androidctl-mcp --read-only`) rechaza cualquier escritura; en MCP las herramientas de escritura ni siquiera se anuncian. Un valor que no sea `standard` ni `read-only` (por ejemplo, la errata `readonly`) se trata como `read-only` y se avisa al arrancar, para que un error al escribirlo nunca abra la puerta a escrituras.
 - **Auditoría**: cada operación que cambia estado (también las denegadas) se añade a `audit.jsonl` en la carpeta de datos (`%LOCALAPPDATA%\androidctl` en Windows) con los secretos redactados; consúltalo con `androidctl audit`. El texto que se teclea con `input text` (puede ser una contraseña) tampoco se guarda: queda como `[redacted]`.
 - **Shell**: cada línea se analiza como lo haría `sh` (comillas, escapes, `;`, `|`, `&&`, redirecciones, sustitución de comandos y variables sin comillas) y cada comando de la lista de solo lectura se revisa con sus argumentos: `logcat -c`, `find -delete`, `sed -i`, `awk 'BEGIN{system(…)}'`, `sed '1w/ruta'`, `ip l s wlan0 down`, `env <comando>` o `dumpsys battery set` piden confirmación. Las opciones largas abreviadas (`logcat --cl`) cuentan como la opción completa y un comodín sin comillas que podría expandirse a una opción (`find … -[d]elete`, `logcat *:E`) pide confirmación: entrecomíllalo. Ante la duda, pide `--yes`. `rm -r` sobre `/` se rechaza en cualquier forma (`/`, `//`, `/..`, `/*`…), también dentro de `sh -c`. Límite de salida de 256 KB y tiempo máximo de 600 s.
@@ -113,6 +115,10 @@ node dist/main/mcp.js --http --port 8765 [--read-only]
 ```
 
 Expone todas las operaciones del catálogo como herramientas con esquemas zod y anotaciones `readOnlyHint`/`destructiveHint`; **resources** (`androidctl://devices`, `androidctl://audit`, `androidctl://device/{id}/report`) y **prompts** guiados (`storage_cleanup`, `broken_screen_rescue`, `security_audit`).
+
+## Skill para agentes
+
+`skills/android-device-recovery/SKILL.md` dirige a un agente de IA por intención (no se detecta el teléfono, almacenamiento lleno, copia de seguridad, pantalla rota, seguridad…) y empieza por `doctor` cuando algo falla. Lleva un contrato numerado (por ejemplo: nada cambia el teléfono sin confirmación). `test/skill-contract.test.ts` comprueba que cada herramienta, comando, flag, variable y código de error que cita existe, y que cada regla se cumple en el código.
 
 ## Arquitectura
 

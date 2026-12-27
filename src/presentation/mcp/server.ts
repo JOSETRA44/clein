@@ -40,8 +40,8 @@ Never delete files, clear app data or uninstall anything without my explicit app
     title: 'Operate a device with a broken screen',
     description: 'Inspect and operate a device whose display does not work, using the UI tree',
     body: d => `My phone's screen is broken${d ? ` (device ${d})` : ''}. Help me operate it.
-1. Call device_list and screen_status. If USB debugging is not authorised, explain that adb cannot be used and suggest scrcpy OTG mode or a USB-C display adapter; do not suggest ways around the lock screen.
-2. Use screen_wake, then ui_dump to read what is on screen, and ui_tap / input_key to navigate. Describe each screen to me before acting.
+1. Call doctor and apply its Fix lines, then screen_status. If USB debugging is not authorised, explain that adb cannot be used and suggest scrcpy OTG mode or a USB-C display adapter; do not suggest ways around the lock screen.
+2. Use screen_wake, then ui_dump to read what is on screen, and ui_tap / input_key to navigate. Describe each screen to me before acting: these tools change the phone, so ask me first and pass confirm: true only for the action I approved.
 3. If a secure lock (PIN, pattern, fingerprint) is shown, stop and tell me to unlock it myself.
 4. Once unlocked, offer to back up my data with backup_start (I will provide the destination and secret).`
   },

@@ -176,12 +176,24 @@ export interface ToolStatus {
   name: string;
   path: string;
   available: boolean;
+  /** True when the executable itself was not found (as opposed to found but failing). */
+  missing?: boolean;
   version?: string;
   detail?: string;
 }
 
 export interface ToolchainProbe {
   check(): Promise<ToolStatus[]>;
+}
+
+/** Facts about the PC that `doctor` reads without changing anything. */
+export interface EnvironmentProbe {
+  platform(): string;
+  nodeVersion(): string;
+  dataDir(): Promise<{ path: string; writable: boolean; detail?: string }>;
+  configWarnings(): string[];
+  /** Length of ANDROIDCTL_BACKUP_SECRET, or undefined when it is not set. The secret itself never leaves the probe. */
+  backupSecretLength(): number | undefined;
 }
 
 /* ── Networking ───────────────────────────────────────────────────────── */

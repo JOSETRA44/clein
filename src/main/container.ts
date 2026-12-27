@@ -24,6 +24,7 @@ import {
 import { FileAuditLog } from '../infrastructure/persistence/file-audit-log.js';
 import { loadConfig, type AppConfig } from '../infrastructure/config.js';
 import { AesGcmCipher, NodeHasher, ScryptKeyDerivation } from '../infrastructure/crypto/node-crypto.js';
+import { NodeEnvironmentProbe } from '../infrastructure/environment-probe.js';
 import { FileJobRepository } from '../infrastructure/persistence/file-job-repository.js';
 import { FileBackupStore } from '../infrastructure/storage/file-backup-store.js';
 
@@ -42,9 +43,9 @@ export function buildUseCases(config: AppConfig = loadConfig()): UseCases {
   const files = new AdbFileBrowser(adb);
   const logs = new AdbLogSource(adb);
   const toolchain = new LocalToolchainProbe([
-    { name: 'adb', path: config.adbPath, versionArgs: ['version'] },
-    { name: 'fastboot', path: config.fastbootPath, versionArgs: ['--version'] },
-    { name: 'scrcpy', path: config.scrcpyPath, versionArgs: ['--version'] }
+    { name: 'adb', path: config.adbPath, versionArgs: ['version'], identity: /Android Debug Bridge/ },
+    { name: 'fastboot', path: config.fastbootPath, versionArgs: ['--version'], identity: /fastboot/i },
+    { name: 'scrcpy', path: config.scrcpyPath, versionArgs: ['--version'], identity: /scrcpy/i }
   ]);
 
   const network = new AdbNetworkProbe(adb);
@@ -82,7 +83,7 @@ export function buildUseCases(config: AppConfig = loadConfig()): UseCases {
     takeScreenshot: new TakeScreenshot(devices, new AdbScreenCapture(adb)),
     readLogs: new ReadLogs(devices, logs),
     followLogs: new FollowLogs(devices, logs),
-    runDoctor: new RunDoctor(toolchain, devices),
+    runDoctor: new RunDoctor(toolchain, devices, new NodeEnvironmentProbe(config)),
     networkStatus,
     ping: new PingHost(devices, network),
     setWifi: new SetWifi(devices, network),
